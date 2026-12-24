@@ -47,6 +47,35 @@ jobs:
       - name: Build and check
         run: ./gradlew build
 
+      - name: Sign release APK
+        run: |
+          BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          keytool -genkeypair -v \
+            -keystore release.keystore \
+            -storetype PKCS12 \
+            -alias moonlight \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Moonlight Battery Watermark,O=Personal,C=CN"
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks release.keystore \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --ks-key-alias moonlight \
+            --out app/build/outputs/apk/nonRoot/release/moonlight-battery-release.apk \
+            app/build/outputs/apk/nonRoot/release/app-nonRoot-release-unsigned.apk
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose \
+            app/build/outputs/apk/nonRoot/release/moonlight-battery-release.apk
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonlight-battery-apks
+          path: |
+            app/build/outputs/apk/nonRoot/release/moonlight-battery-release.apk
+            app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk
+          if-no-files-found: error
+
       - name: Upload lint reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
