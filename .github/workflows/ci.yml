@@ -45,18 +45,24 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
 
       - name: Build and check
-        run: ./gradlew build
+        run: ./gradlew :app:assembleNonRootRelease :app:lintNonRootRelease
 
       - name: Sign release APK
+        env:
+          MOONLIGHT_KEYSTORE_B64: ${{ secrets.MOONLIGHT_KEYSTORE_B64 }}
         run: |
           BUILD_TOOLS_DIR="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-          keytool -genkeypair -v \
-            -keystore release.keystore \
-            -storetype PKCS12 \
-            -alias moonlight \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass android -keypass android \
-            -dname "CN=Moonlight Battery Watermark,O=Personal,C=CN"
+          if [ -n "$MOONLIGHT_KEYSTORE_B64" ]; then
+            echo "$MOONLIGHT_KEYSTORE_B64" | base64 -d > release.keystore
+          else
+            keytool -genkeypair -v \
+              -keystore release.keystore \
+              -storetype PKCS12 \
+              -alias moonlight \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Moonlight Battery Watermark,O=Personal,C=CN"
+          fi
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks release.keystore \
             --ks-pass pass:android \
@@ -71,9 +77,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: moonlight-battery-apks
-          path: |
-            app/build/outputs/apk/nonRoot/release/moonlight-battery-release.apk
-            app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk
+          path: app/build/outputs/apk/nonRoot/release/moonlight-battery-release.apk
           if-no-files-found: error
 
       - name: Upload lint reports

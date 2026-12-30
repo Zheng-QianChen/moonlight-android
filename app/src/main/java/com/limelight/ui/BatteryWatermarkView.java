@@ -15,35 +15,34 @@ import java.util.Locale;
 
 /**
  * Compact, semi-transparent bottom-right battery watermark drawn directly on Canvas
- * with a subtle dark halo so it stays legible over both dark and bright video frames.
+ * with a subtle smoked-glass micro-capsule so it stays legible over bright desktops,
+ * dark game scenes, and e-ink displays without relying on View.setAlpha().
  */
 public class BatteryWatermarkView extends View {
     private static final int LOW_BATTERY_THRESHOLD = 20;
 
-    private static final float ALPHA_NORMAL = 0.42f;
-    private static final float ALPHA_CHARGING = 0.48f;
-    private static final float ALPHA_LOW = 0.68f;
+    private static final int COLOR_BG_NORMAL = 0x5A000000;
+    private static final int COLOR_BG_LOW = 0x78000000;
+    private static final int COLOR_NORMAL = 0xCCFFFFFF;
+    private static final int COLOR_CHARGING_TEXT = 0xD9FFFFFF;
+    private static final int COLOR_CHARGING = 0xE67EE89A;
+    private static final int COLOR_LOW = 0xF2FF6B6B;
 
-    private static final int COLOR_NORMAL = 0xFFFFFFFF;
-    private static final int COLOR_CHARGING = 0xFF7EE89A;
-    private static final int COLOR_LOW = 0xFFFF6B6B;
-    private static final int COLOR_HALO = 0x99000000;
-
+    private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shellPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
 
-    private final Paint haloStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint haloFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-
+    private final RectF bgRect = new RectF();
     private final RectF bodyRect = new RectF();
     private final RectF nubRect = new RectF();
     private final RectF fillRect = new RectF();
     private final Path boltPath = new Path();
     private final Rect digitBounds = new Rect();
 
-    private float pad;
+    private float padX;
+    private float padY;
+    private float bgRadius;
     private float bodyWidth;
     private float bodyHeight;
     private float strokeWidth;
@@ -83,15 +82,17 @@ public class BatteryWatermarkView extends View {
         DisplayMetrics metrics = context.getResources().getDisplayMetrics();
         float d = metrics.density;
 
-        pad = 1.8f * d;
+        padX = 4.0f * d;
+        padY = 2.0f * d;
+        bgRadius = 3.5f * d;
         bodyWidth = 14.0f * d;
         bodyHeight = 7.5f * d;
         strokeWidth = 1.0f * d;
-        cornerRadius = 1.6f * d;
+        cornerRadius = 1.5f * d;
         nubWidth = 1.3f * d;
         nubHeight = 3.2f * d;
         nubRadius = 0.6f * d;
-        fillInset = 1.6f * d;
+        fillInset = 1.5f * d;
         fillRadius = 0.6f * d;
         minFillWidth = 1.0f * d;
         boltGap = 2.0f * d;
@@ -101,6 +102,8 @@ public class BatteryWatermarkView extends View {
 
         float textSizePx = 9.5f * d;
         Typeface typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+
+        bgPaint.setStyle(Paint.Style.FILL);
 
         shellPaint.setStyle(Paint.Style.STROKE);
         shellPaint.setStrokeWidth(strokeWidth);
@@ -113,32 +116,11 @@ public class BatteryWatermarkView extends View {
         textPaint.setTextSize(textSizePx);
         textPaint.setFontFeatureSettings("tnum");
 
-        haloStrokePaint.setStyle(Paint.Style.STROKE);
-        haloStrokePaint.setColor(COLOR_HALO);
-        haloStrokePaint.setStrokeWidth(strokeWidth + 1.4f * d);
-        haloStrokePaint.setStrokeCap(Paint.Cap.ROUND);
-        haloStrokePaint.setStrokeJoin(Paint.Join.ROUND);
-
-        haloFillPaint.setStyle(Paint.Style.FILL_AND_STROKE);
-        haloFillPaint.setColor(COLOR_HALO);
-        haloFillPaint.setStrokeWidth(1.2f * d);
-        haloFillPaint.setStrokeCap(Paint.Cap.ROUND);
-        haloFillPaint.setStrokeJoin(Paint.Join.ROUND);
-
-        textHaloPaint.setStyle(Paint.Style.STROKE);
-        textHaloPaint.setColor(COLOR_HALO);
-        textHaloPaint.setStrokeWidth(1.4f * d);
-        textHaloPaint.setStrokeJoin(Paint.Join.ROUND);
-        textHaloPaint.setTypeface(typeface);
-        textHaloPaint.setTextSize(textSizePx);
-        textHaloPaint.setFontFeatureSettings("tnum");
-
         textPaint.getTextBounds("8", 0, 1, digitBounds);
         digitCenterY = digitBounds.exactCenterY();
 
         setClickable(false);
         setFocusable(false);
-        setAlpha(ALPHA_NORMAL);
     }
 
     public boolean hasValidBatteryState() {
@@ -167,9 +149,6 @@ public class BatteryWatermarkView extends View {
         isCharging = charging;
         percentText = String.format(Locale.US, "%d%%", batteryPercent);
 
-        boolean isLow = !isCharging && batteryPercent <= LOW_BATTERY_THRESHOLD;
-        setAlpha(isLow ? ALPHA_LOW : (isCharging ? ALPHA_CHARGING : ALPHA_NORMAL));
-
         if (percentText.length() != oldTextLen || isCharging != oldCharging) {
             requestLayout();
         }
@@ -186,8 +165,8 @@ public class BatteryWatermarkView extends View {
                 + textGap + textWidth;
         float contentHeight = Math.max(Math.max(bodyHeight, boltHeight), digitBounds.height()) + strokeWidth;
 
-        int desiredWidth = (int) Math.ceil(pad * 2f + contentWidth);
-        int desiredHeight = (int) Math.ceil(pad * 2f + contentHeight);
+        int desiredWidth = (int) Math.ceil(padX * 2f + contentWidth);
+        int desiredHeight = (int) Math.ceil(padY * 2f + contentHeight);
 
         setMeasuredDimension(
                 resolveSize(desiredWidth, widthMeasureSpec),
@@ -202,8 +181,20 @@ public class BatteryWatermarkView extends View {
             return;
         }
 
-        float centerY = getHeight() * 0.5f;
-        float x = pad + strokeWidth * 0.5f;
+        float w = getWidth();
+        float h = getHeight();
+        float centerY = h * 0.5f;
+        float x = padX + strokeWidth * 0.5f;
+
+        boolean isLow = !isCharging && batteryPercent <= LOW_BATTERY_THRESHOLD;
+        int bgColor = isLow ? COLOR_BG_LOW : COLOR_BG_NORMAL;
+        int primaryColor = isLow ? COLOR_LOW : (isCharging ? COLOR_CHARGING_TEXT : COLOR_NORMAL);
+        int accentColor = isCharging ? COLOR_CHARGING : primaryColor;
+
+        // Subtle translucent dark micro-capsule background
+        bgRect.set(0f, 0f, w, h);
+        bgPaint.setColor(bgColor);
+        canvas.drawRoundRect(bgRect, bgRadius, bgRadius, bgPaint);
 
         // Battery outline body
         bodyRect.set(
@@ -212,6 +203,8 @@ public class BatteryWatermarkView extends View {
                 x + bodyWidth,
                 centerY + bodyHeight * 0.5f
         );
+        shellPaint.setColor(primaryColor);
+        canvas.drawRoundRect(bodyRect, cornerRadius, cornerRadius, shellPaint);
 
         // Positive terminal nub on the right side of the battery body
         float nubLeft = bodyRect.right + strokeWidth * 0.5f;
@@ -221,10 +214,11 @@ public class BatteryWatermarkView extends View {
                 nubLeft + nubWidth,
                 centerY + nubHeight * 0.5f
         );
+        fillPaint.setColor(primaryColor);
+        canvas.drawRoundRect(nubRect, nubRadius, nubRadius, fillPaint);
 
         // Inner charge level bar
-        boolean hasFill = batteryPercent > 0;
-        if (hasFill) {
+        if (batteryPercent > 0) {
             float maxFillWidth = bodyWidth - 2f * fillInset;
             float fillWidth = Math.max(minFillWidth, maxFillWidth * (batteryPercent / 100f));
             fillWidth = Math.min(fillWidth, maxFillWidth);
@@ -234,6 +228,8 @@ public class BatteryWatermarkView extends View {
                     bodyRect.left + fillInset + fillWidth,
                     bodyRect.bottom - fillInset
             );
+            fillPaint.setColor(accentColor);
+            canvas.drawRoundRect(fillRect, fillRadius, fillRadius, fillPaint);
         }
 
         // Optional charging lightning bolt
@@ -248,40 +244,12 @@ public class BatteryWatermarkView extends View {
             boltPath.lineTo(boltLeft + boltWidth * 0.92f, boltTop + boltHeight * 0.45f);
             boltPath.lineTo(boltLeft + boltWidth * 0.52f, boltTop + boltHeight * 0.45f);
             boltPath.close();
-        }
-
-        float textX = (isCharging ? (boltLeft + boltWidth) : nubRect.right) + textGap;
-        float textBaseline = centerY - digitCenterY;
-
-        // Pass 1: Subtle dark halo for contrast on bright backgrounds
-        canvas.drawRoundRect(bodyRect, cornerRadius, cornerRadius, haloStrokePaint);
-        canvas.drawRoundRect(nubRect, nubRadius, nubRadius, haloFillPaint);
-        if (isCharging) {
-            canvas.drawPath(boltPath, haloFillPaint);
-        }
-        canvas.drawText(percentText, textX, textBaseline, textHaloPaint);
-
-        // Pass 2: Crisp foreground
-        boolean isLow = !isCharging && batteryPercent <= LOW_BATTERY_THRESHOLD;
-        int primaryColor = isLow ? COLOR_LOW : COLOR_NORMAL;
-        int accentColor = isCharging ? COLOR_CHARGING : primaryColor;
-
-        shellPaint.setColor(primaryColor);
-        canvas.drawRoundRect(bodyRect, cornerRadius, cornerRadius, shellPaint);
-
-        fillPaint.setColor(primaryColor);
-        canvas.drawRoundRect(nubRect, nubRadius, nubRadius, fillPaint);
-
-        if (hasFill) {
-            fillPaint.setColor(accentColor);
-            canvas.drawRoundRect(fillRect, fillRadius, fillRadius, fillPaint);
-        }
-
-        if (isCharging) {
             fillPaint.setColor(accentColor);
             canvas.drawPath(boltPath, fillPaint);
         }
 
+        float textX = (isCharging ? (boltLeft + boltWidth) : nubRect.right) + textGap;
+        float textBaseline = centerY - digitCenterY;
         textPaint.setColor(primaryColor);
         canvas.drawText(percentText, textX, textBaseline, textPaint);
     }

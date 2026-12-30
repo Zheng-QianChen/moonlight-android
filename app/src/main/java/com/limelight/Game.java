@@ -65,6 +65,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Rational;
 import android.view.Display;
 import android.view.DisplayCutout;
@@ -155,6 +156,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView performanceOverlayView;
     private BatteryWatermarkView batteryOverlayView;
     private boolean batteryReceiverRegistered = false;
+    private boolean batteryAbsent = false;
+    private final Handler batteryRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable batteryRefreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            refreshBatteryOverlayFromManager();
+            batteryRefreshHandler.postDelayed(this, 30000);
+        }
+    };
     private final BroadcastReceiver batteryReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -420,13 +430,17 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             IntentFilter batteryFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
             Intent batteryStatus;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                batteryStatus = registerReceiver(batteryReceiver, batteryFilter, RECEIVER_NOT_EXPORTED);
+                batteryStatus = registerReceiver(batteryReceiver, batteryFilter, RECEIVER_EXPORTED);
             }
             else {
                 batteryStatus = registerReceiver(batteryReceiver, batteryFilter);
             }
             batteryReceiverRegistered = true;
             updateBatteryOverlay(batteryStatus);
+            if (!batteryOverlayView.hasValidBatteryState()) {
+                refreshBatteryOverlayFromManager();
+            }
+            batteryRefreshHandler.postDelayed(batteryRefreshRunnable, 30000);
         }
 
         decoderRenderer = new MediaCodecDecoderRenderer(
@@ -745,6 +759,38 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    private void applyBatteryOverlayState(int percent, boolean charging) {
+        if (batteryOverlayView == null || !prefConfig.enableBatteryOverlay) {
+            return;
+        }
+        batteryOverlayView.updateBatteryState(percent, charging);
+        if (!isHidingOverlays) {
+            if (batteryOverlayView.getVisibility() != View.VISIBLE) {
+                batteryOverlayView.setVisibility(View.VISIBLE);
+                batteryOverlayView.requestApplyInsets();
+            }
+        }
+    }
+
+    private void refreshBatteryOverlayFromManager() {
+        if (batteryOverlayView == null || !prefConfig.enableBatteryOverlay || batteryAbsent) {
+            return;
+        }
+        BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+        if (bm == null) {
+            return;
+        }
+        int percent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+        if (percent < 0 || percent > 100) {
+            return;
+        }
+        boolean charging = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            charging = bm.isCharging();
+        }
+        applyBatteryOverlayState(percent, charging);
+    }
+
     private void updateBatteryOverlay(Intent intent) {
         if (batteryOverlayView == null || !prefConfig.enableBatteryOverlay || intent == null) {
             return;
@@ -753,9 +799,14 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         boolean present = intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true);
         int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-        if (!present || level < 0 || scale <= 0) {
+        if (!present) {
+            batteryAbsent = true;
             batteryOverlayView.clearBatteryState();
             batteryOverlayView.setVisibility(View.GONE);
+            return;
+        }
+        batteryAbsent = false;
+        if (level < 0 || scale <= 0) {
             return;
         }
 
@@ -765,13 +816,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 (status == BatteryManager.BATTERY_STATUS_FULL && plugged != 0);
 
-        batteryOverlayView.updateBatteryState(percent, charging);
-        if (!isHidingOverlays) {
-            if (batteryOverlayView.getVisibility() != View.VISIBLE) {
-                batteryOverlayView.setVisibility(View.VISIBLE);
-                batteryOverlayView.requestApplyInsets();
-            }
-        }
+        applyBatteryOverlayState(percent, charging);
     }
 
     private void adjustUiStateForPip(boolean isPip) {
@@ -1152,6 +1197,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
+        batteryRefreshHandler.removeCallbacks(batteryRefreshRunnable);
         if (batteryReceiverRegistered) {
             unregisterReceiver(batteryReceiver);
             batteryReceiverRegistered = false;
