@@ -11,4 +11,9 @@
         <item name="android:navigationBarColor">#212121</item>
     </style>
 
+    <style name="SettingsBaseTheme" parent="android:Theme.Material.Light">
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+    </style>
+
 </resources>

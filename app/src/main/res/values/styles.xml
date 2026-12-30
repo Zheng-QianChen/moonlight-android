@@ -34,4 +34,17 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
+    <!-- Light theme for Settings screen (high contrast white background) -->
+    <style name="SettingsBaseTheme" parent="android:Theme.Light">
+    </style>
+
+    <style name="SettingsTheme" parent="SettingsBaseTheme">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:colorBackground">@android:color/white</item>
+        <item name="android:textColorPrimary">#111111</item>
+        <item name="android:textColorSecondary">#444444</item>
+    </style>
+
 </resources>
